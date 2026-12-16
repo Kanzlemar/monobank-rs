@@ -256,12 +256,10 @@ ready `axum::Router`. An error from the user's handler answers 500, so the bank 
   (`send.monobank.ua`, tighter limits: cache the long id). Rates and the bank key need
   no token either (`PublicClient`).
   Webhook signatures: the personal spec (`v250818`) documents no signature on webhook
-  events; `/bank/sync` is described only as "the bank's public key, its id and the
-  server time". go-monobank-sdk verifies `X-Sign` (secp256k1) with `X-Key-Id` after
-  community docs. Before the receiver is written, a live check with a real token shows
-  whether events carry these headers; if they do not, a receiver that demands them
-  answers 401 to every event and the bank switches the webhook off after three tries.
-  The receiver's design waits for that check (the maintainer decides).
+  events, but a live check (2026-12-16, issue #7) showed every event signed: `X-Key-Id`
+  equals `/bank/sync`'s `serverKeyId`, and `X-Sign` is base64 of a raw 64-byte `r||s`
+  ECDSA signature (secp256k1, SHA-256 of the exact body). The validation GET is unsigned.
+  So the receiver requires the signature; its docs say this comes from observation.
 - **corporate**: key from SEC1 PEM (`EC PRIVATE KEY`, secp256k1); `X-Key-Id` =
   hex(SHA-1(uncompressed public point)); signature = base64(DER ECDSA(SHA-256(...))).
   Auth pending is HTTP 401 "Request is unauthorized yet": modelled as
