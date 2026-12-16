@@ -25,18 +25,21 @@ deduplication (framework-agnostic, ready `axum` handlers behind a feature), retr
 never repeat a non-idempotent payment, rate limiting, statement streams over long
 periods, typed `Money`, ISO 4217 currencies and MCC categories.
 
-## Design in short
+## Why another SDK
 
-- Async on tokio, HTTP by `reqwest` with rustls.
-- One crate per API plus the `monobank` facade with features: depend on what you use.
-- One `Error` type; unknown statuses and new fields from the bank never fail decoding.
-- No panics in library code, no `unsafe`, no tokens or personal data in logs.
-- Observability through `tracing` spans (OpenTelemetry via `tracing-opentelemetry`).
+monobank's APIs are simple until you put them in production. Then you find out that a
+statement call returns at most 500 rows and has no cursor, that a 502 can arrive after
+the bank has already created your payment, that webhooks come again after 60 and 600
+seconds, and that the documentation is sometimes silent about all of it.
 
-## Relation to go-monobank-sdk
+This SDK handles those things for you, and its documentation says plainly where the
+official docs are wrong or incomplete. Under the hood: async on tokio, `reqwest` with
+rustls, `tracing` for observability (so OpenTelemetry works through
+`tracing-opentelemetry`), no `unsafe`, and no tokens or personal data in logs.
 
-A Rust rewrite of [go-monobank-sdk](https://github.com/OlexiyOdarchuk/go-monobank-sdk) by
-the same author: the Go SDK's knowledge of how the APIs really behave, in idiomatic Rust.
+It grew out of [go-monobank-sdk](https://github.com/OlexiyOdarchuk/go-monobank-sdk): the
+experience gathered there, rewritten the way Rust code should look rather than ported
+line by line.
 
 ## Contributing
 
