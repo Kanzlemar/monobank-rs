@@ -255,6 +255,13 @@ ready `axum::Router`. An error from the user's handler answers 500, so the bank 
   that needs no token: by long id (`/bank/jar/{id}`) and by short share link
   (`send.monobank.ua`, tighter limits: cache the long id). Rates and the bank key need
   no token either (`PublicClient`).
+  Webhook signatures: the personal spec (`v250818`) documents no signature on webhook
+  events; `/bank/sync` is described only as "the bank's public key, its id and the
+  server time". go-monobank-sdk verifies `X-Sign` (secp256k1) with `X-Key-Id` after
+  community docs. Before the receiver is written, a live check with a real token shows
+  whether events carry these headers; if they do not, a receiver that demands them
+  answers 401 to every event and the bank switches the webhook off after three tries.
+  The receiver's design waits for that check (the maintainer decides).
 - **corporate**: key from SEC1 PEM (`EC PRIVATE KEY`, secp256k1); `X-Key-Id` =
   hex(SHA-1(uncompressed public point)); signature = base64(DER ECDSA(SHA-256(...))).
   Auth pending is HTTP 401 "Request is unauthorized yet": modelled as
@@ -296,6 +303,53 @@ ready `axum::Router`. An error from the user's handler answers 500, so the bank 
 - Live tests behind `#[ignore]` and env vars (`MONO_TOKEN`, `MONO_ACQUIRING_TOKEN`),
   run by hand; never in CI, never committed.
 - Fuzz targets for webhook parsing/verification (later issue).
+
+## Documentation
+
+People and AI assistants learn the SDK from its docs (docs.rs, the source, this
+repository), often without running anything. So the docs are part of the API, checked
+like code.
+
+Types that explain themselves:
+
+- Newtypes for identifiers (`AccountId`, `InvoiceId`, `OrderId`, ...), so a wrong id
+  does not compile; enums instead of strings and `bool` flags; `Money` instead of bare
+  `i64`; `jiff` types instead of integers for time.
+- Required parameters are arguments or required builder fields: a request that the bank
+  would reject for a missing field does not compile.
+- Names follow the bank's concepts, in English (`Invoice`, `Hold`, `Statement`), and
+  each item names its wire form.
+
+What every public item's doc comment has:
+
+- One summary line, then what it does in the bank's terms.
+- For an API call: the HTTP method and path, a link to the official docs section, the
+  rate limit if one is documented, and whether it is retried.
+- `# Errors`: which `Error` variants, and which `ApiError` statuses/codes the spec
+  lists, with what they mean.
+- `#[doc(alias = "...")]` with the wire path and the bank's field or operation name
+  (`"/api/merchant/invoice/create"`, `"invoiceId"`), so a search by what the bank's
+  docs say finds the Rust item.
+- Quirks found in practice (where the spec is wrong or silent), with where they come
+  from ("observed", "community docs", "go-monobank-sdk").
+- An example for each entry point (client constructors, the main call of each API,
+  webhook receivers): a doc test that compiles (`no_run` where it needs the network).
+
+Above the items:
+
+- Each crate's root docs are a guide: what the API is for, how to get credentials, a
+  complete first call, the typical flows (for acquiring: create, pay, webhook, refund),
+  limits, and links to the items.
+- The `monobank` facade has guide modules with docs only (`monobank::guide::webhooks`,
+  `retries_and_idempotency`, `rate_limits`, `testing`, `errors`).
+- `examples/`: one runnable program per API.
+- `llms.txt` at the repository root: a short map for AI tools (which crate for which
+  task, the entry points, the rules that are easy to get wrong such as idempotency keys
+  and webhook verification), linking to docs.rs.
+
+Checked in CI: `missing_docs` and `clippy::missing_errors_doc` are warnings and CI denies
+warnings; `cargo doc` runs with `-D warnings` (broken intra-doc links fail); doc tests
+run with the tests.
 
 ## Tooling
 

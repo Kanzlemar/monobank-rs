@@ -51,7 +51,11 @@ is wrong), and write Rust the Rust way. Never translate Go line by line.
 - No `unwrap`, `expect`, `panic!` or slice indexing outside tests; return errors.
 - A new dependency needs a line in ARCHITECTURE.md ("Dependencies") saying why. If a few
   lines replace it and the crate is not already in the tree, write the lines.
-- Public items have docs. Comments say why, not what.
+- Documentation is part of the API: people and AI assistants learn the SDK from it.
+  Follow ARCHITECTURE.md ("Documentation"): every API call names its HTTP method and
+  path, links the official docs, has `# Errors` and `#[doc(alias = "<wire path>")]`;
+  entry points have compiling examples; identifiers are newtypes, not `String`.
+  Comments inside code say why, not what.
 - Response structs are `#[non_exhaustive]`; values the bank may extend use
   `Unknown(String)`, so new data from the bank never fails decoding.
 - Secrets in `Secret`; personal data (names, IBANs, card masks, INN) masked in `Debug`.

@@ -55,8 +55,9 @@ git-ignored `specs/`).
 
 13. **monobank-testkit** (Sonnet). Mock helpers over wiremock, webhook signers for
     personal/acquiring/installment, JSON builders. Go: `monobanktest/`.
-14. **monobank facade, examples, README** (Sonnet). Features, re-exports, one example
-    per API, doc tests compile.
+14. **monobank facade, guides, examples, llms.txt** (Opus: it is the docs people and AI
+    tools learn from). Features, re-exports, `monobank::guide::*` modules, one example
+    per API, `llms.txt`, README quick start.
 15. **Release 0.1.0** (maintainer). crates.io publishing order, CHANGELOG, tags. Needs the
     maintainer's crates.io token and approval.
 
