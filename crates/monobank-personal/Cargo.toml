@@ -1,0 +1,16 @@
+[package]
+name = "monobank-personal"
+description = "monobank public endpoints (rates, bank key, jars), personal Open API and its webhooks."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[dependencies]
+
+[lints]
+workspace = true

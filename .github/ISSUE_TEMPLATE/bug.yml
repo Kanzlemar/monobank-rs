@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not work or works wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you called, what you expected, and what happened instead. Remove tokens, IBANs, names and other private data first.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The crate and its version, or the commit when built from git.
+      placeholder: monobank 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: api
+    attributes:
+      label: API
+      options: [personal, corporate, business, acquiring, installment, openbanking, webhooks, other]
+    validations:
+      required: true
+  - type: textarea
+    id: response
+    attributes:
+      label: Error or response
+      description: The error's Display text, and the response body if you have it (with private data removed).
+      render: text

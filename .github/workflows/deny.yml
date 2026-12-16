@@ -1,0 +1,29 @@
+name: Dependencies
+
+# cargo-deny (deny.toml): known vulnerabilities, unmaintained or yanked crates, licences
+# that do not fit MIT OR Apache-2.0, crates from anywhere but crates.io. On dependency
+# changes and weekly: a new advisory comes out without a commit of ours.
+on:
+  push:
+    branches: [main]
+    paths: ["Cargo.lock", "Cargo.toml", "crates/*/Cargo.toml", "deny.toml", ".github/workflows/deny.yml"]
+  pull_request:
+    paths: ["Cargo.lock", "Cargo.toml", "crates/*/Cargo.toml", "deny.toml", ".github/workflows/deny.yml"]
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5

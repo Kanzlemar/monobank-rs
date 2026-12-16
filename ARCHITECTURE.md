@@ -1,0 +1,317 @@
+# Architecture
+
+How `monobank-rs` is built and why. This is a living document: it describes the code as
+it is. When code or a live check shows something else, update this file in the same
+branch. Changing a *decision* here (public API shape, wire behaviour, security, scope)
+needs the maintainer first.
+
+Status: approved by the maintainer on 2026-12-16. Nothing is implemented yet.
+
+## What this is
+
+An unofficial, async Rust SDK for every public monobank API. It is a rewrite of
+[go-monobank-sdk](https://github.com/OlexiyOdarchuk/go-monobank-sdk) (v2.3.0), not a port:
+the Go code is the source of domain knowledge (what the API really does, where the
+spec is wrong or silent), the Rust code follows Rust idioms.
+
+| API | Spec (pinned in `specs/checksums.json`) | Crate |
+|---|---|---|
+| Public: rates, bank key, jars (no token) | api.monobank.ua/docs (`v250818`), community docs for jars | `monobank-personal` |
+| Personal Open API (X-Token) + webhooks | api.monobank.ua/docs (`v250818`) | `monobank-personal` |
+| Corporate / providers (ECDSA secp256k1) + monoКЕП | api.monobank.ua/docs/corporate.html (**`v261113`**, Go covers `v260831`) | `monobank-corporate` |
+| corp-api for legal entities | corp-api.monobank.ua (`1.0.2`, revised after Go's check) | `monobank-business` |
+| Acquiring `/api/merchant/*` + webhooks (ECDSA P-256) | monobank.ua/api-docs/acquiring (portal; ReDoc `v2410` lags) | `monobank-acquiring` |
+| Покупка частинами (HMAC-SHA256) | monobank.ua/api-docs/chast (`1`) | `monobank-installment` |
+| Open Banking PSD2 (mTLS, QWAC) | ob.mono.bank (`2026.11.10`) | `monobank-openbanking` |
+
+Spec drift found on 2026-12-16 against the Go SDK's last check (2026-11-16):
+
+- corporate `v261113` adds `POST /personal/auth/registration/cancel`,
+  `POST /personal/corp/grants/revoke`, `POST /personal/corp/rename`,
+  `POST /personal/corp/rename/cancel`, `POST /personal/corp/update`.
+- corp-api adds `POST /ext/v1/webhooks` and
+  `POST /ext/v2/payments/salary/registries/recipients/search`; other fields may have
+  changed (the file hash changed), so `monobank-business` is checked field by field.
+- personal, acquiring, installment, open banking: unchanged.
+
+### Out of scope (each has an issue for votes and pull requests)
+
+- Blocking API. Async only, on tokio. Issue: "blocking wrapper".
+- actix-web integration for webhooks. Issue: "actix-web handlers".
+- Request/response hooks and a separate OpenTelemetry crate: replaced by `tracing`
+  spans (OpenTelemetry through `tracing-opentelemetry`) and by passing your own
+  `reqwest::Client`.
+
+## Crates
+
+```
+monobank                facade: re-exports the crates below behind features
+├── monobank-types      Money, Currency (ISO 4217), Mcc + Category. No I/O.
+├── monobank-core       HTTP transport, errors, auth trait, retry, rate limits,
+│                       webhook building blocks (key cache, dedup), serde helpers
+├── monobank-personal   public endpoints (rates, bank key, jars), personal API, webhooks
+├── monobank-corporate  providers API, request signing, monoКЕП   (→ personal models)
+├── monobank-business   corp-api
+├── monobank-acquiring  acquiring, webhooks, polling, basket, reconciliation
+├── monobank-installment Покупка частинами, HMAC, callbacks
+├── monobank-openbanking PSD2 over mTLS
+└── monobank-testkit    test support: mock server helpers, webhook signers, fixtures
+```
+
+Rules:
+
+- Dependencies point down only: API crates depend on `monobank-core` and
+  `monobank-types`, never on each other, with one exception: `monobank-corporate` uses
+  the account/statement models of `monobank-personal` (the same endpoints with another
+  auth). No cycles, no shared "utils" crate.
+- `monobank-types` has no I/O and no async; `serde` is an optional feature there (on in
+  every API crate). Everything else needs serde anyway.
+- The facade has a feature per API (`personal`, `corporate`, `business`, `acquiring`,
+  `installment`, `openbanking`), `axum` for webhook handlers, `rustls` (default) or
+  `native-tls`. Default features: `personal` + `rustls`. Users write
+  `cargo add monobank --features acquiring` and `use monobank::acquiring::Client`.
+- All crates share one version and are released together (workspace version).
+- `monobank-testkit` is a dev-dependency of the API crates and a public crate for users.
+
+## Dependencies
+
+Policy: a dependency must be worth more than the code it replaces. A few lines we can
+test well are written by hand; parsers of untrusted input and cryptography are not.
+
+| Dependency | Why |
+|---|---|
+| `reqwest` 0.13 (rustls, json) | HTTP/1.1+2, pooling, TLS, mTLS identity for Open Banking. |
+| `tokio` (`time`, `sync`) | Sleeping for retries/limits, locks for the key cache. No runtime is started by the SDK. |
+| `serde`, `serde_json` | JSON from the network, including webhooks from anyone on the internet: a hand-written parser is a security risk, and users' code interoperates with serde types. |
+| `jiff` 1.x | Time in the public API: `Timestamp` for unix times, `civil::Date` for dates, `Europe/Kyiv` where the API speaks local time. |
+| `thiserror` 2 | Error enums. |
+| `http` 1 | `HeaderMap`/`StatusCode` in framework-agnostic webhook APIs. |
+| `futures-util` | `Stream` for paginators. |
+| `tracing` | One span per request; no tokens or bodies at any level. |
+| `k256` | secp256k1: corporate request signing, personal webhook verification. |
+| `p256` | P-256: acquiring webhook verification. |
+| `sha1`, `sha2`, `hmac` | Corporate key id (SHA-1 of the public key, the bank's choice), SHA-256, installment HMAC with constant-time compare. |
+| `base64` | Already in the tree through reqwest, so it costs nothing to use. |
+| `getrandom` | Randomness for UUIDs, jitter and corporate signatures (already in the tree through the crypto crates). |
+| `axum` 0.8 (optional) | Ready webhook handlers. |
+| `bon` | Builders for the ~60 request types (compile-time checked required fields) instead of hundreds of hand-written setters. |
+| `wiremock` (testkit, dev) | Mock HTTP server for tests. |
+| `proptest` (dev) | Property tests for money, parsing and signatures. |
+
+A crate that reqwest or the crypto crates already pull in costs nothing extra and is used
+as is. Written by hand: UUID v4 (corp-api recommends v4 for `Idempotency-Key`), retry
+backoff with jitter, interval rate limiter, bounded dedup set, string-or-number serde
+helpers, the redacting `Secret` type.
+
+## monobank-core
+
+### Clients
+
+Each API crate has its own `Client`: cheap to clone (`Arc` inside), `Send + Sync`, one
+connection pool per client and its clones.
+
+```rust
+let client = monobank::personal::Client::new(token);            // defaults
+let client = monobank::personal::Client::builder(token)
+    .http_client(my_reqwest_client)        // proxies, timeouts, own TLS
+    .base_url("http://127.0.0.1:9000")?    // tests; plain http only for loopback
+    .retry(RetryPolicy::default())
+    .rate_limiter(IntervalLimiter::per_key(Duration::from_secs(60)))
+    .build()?;
+```
+
+Internally every API crate calls one transport:
+
+```rust
+transport.execute::<T>(ApiRequest {
+    method, path, query, body: Option<Bytes>, headers,
+    retry: RetryClass::Safe | RetryClass::Idempotent(key) | RetryClass::Never,
+    expect: &[StatusCode::OK],
+    limiter_key: Option<&str>,
+}, &authorizer).await
+```
+
+### Authentication
+
+```rust
+pub trait Authorizer: Send + Sync {
+    fn authorize(&self, req: &mut SignableRequest<'_>) -> Result<(), Error>;
+}
+```
+
+`SignableRequest` exposes method, path with query, body bytes and mutable headers: enough
+for every scheme. X-Token (personal, business, acquiring), corporate ECDSA over
+`X-Time | X-Request-Id or X-Permissions | path`, installment HMAC over the body, Open
+Banking `X-Request-ID`. It is synchronous: signing is CPU work, and it runs again on each
+retry, so a retried corporate request gets a fresh `X-Time`.
+
+Secrets live in `Secret` (`Debug` prints `***`, no `Display`). Types with personal data
+(client name, IBAN, card masks, INN) have a hand-written `Debug` that masks them, so
+`tracing::debug!(?info)` does not leak them.
+
+### Errors
+
+One error type for the whole family, re-exported by each crate as `monobank_x::Error`:
+
+```rust
+#[non_exhaustive]
+pub enum Error {
+    Api(ApiError),               // the bank answered with an unexpected status
+    Transport(reqwest::Error),   // connect, TLS, timeout
+    Decode { source: serde_json::Error, body: String /* truncated */ },
+    InvalidRequest(InvalidRequest), // rejected locally before sending
+    InsecureUrl(String),
+    Signature(SignatureError),   // webhook or callback did not verify
+}
+```
+
+`ApiError` has status, method, path (no query: it can hold ids), `description`
+(`errorDescription` / `errText` / `message`), `code` (`errorCode` / `errCode`),
+`trace_id` (installment), `retry_after`, and the raw body truncated to 4 KiB. Helpers:
+`is_unauthorized()`, `is_not_found()`, `is_rate_limited()`, `is_edge_block()` (AWS edge
+403 with an HTML body, which blocks the IP for about a day: never retried).
+
+Values the bank may extend (statuses, types) are enums with an `Unknown(String)` variant
+from a small `string_enum!` macro, so a new value from the bank is not a decode error.
+Response structs are `#[non_exhaustive]` so new fields are not a breaking change.
+
+### Retries and rate limits
+
+- Retried: transport errors before a response, 429, 500, 502, 503, 504. Never 4xx
+  otherwise.
+- Only when safe: GET/HEAD/DELETE, or a request with an `Idempotency-Key`, or one marked
+  idempotent by its crate. A POST without a key is not retried: a 502 can come after the
+  bank already did the work.
+- Backoff: exponential with full jitter, honours `Retry-After` and corp-api's
+  `X-Rate-Limit-Retry-After-Seconds`, each wait capped (default 30 s), default 3
+  attempts. `RetryPolicy::none()` turns it off.
+- Rate limiter: `trait RateLimiter { fn acquire(&self, key: Option<&str>) -> BoxFuture<()> }`,
+  called once per logical request (not per retry). Built in: `IntervalLimiter` (minimum
+  interval, optionally per key, idle keys dropped lazily on access, no background task).
+- Personal statements: the bank allows one call per 60 s. Range iterators wait between
+  their own pages (`statement_pacing`, default 60 s, `Duration::ZERO` turns it off).
+
+### Why the SDK does not fan out requests on its own
+
+Most monobank limits are per token and tight (personal: 1 call per 60 s). Parallel
+requests from inside the SDK would only turn into 429s. Concurrency belongs to the
+caller (`join!` over several clients or merchants), and the SDK is built for it: clients
+are `Clone + Send + Sync`, the limiter and the key cache are shared and safe under
+concurrent use. Inside the SDK concurrency appears where it helps: coalescing key
+refreshes, and webhook handlers serving requests in parallel.
+
+### Pagination
+
+Paginators return `impl Stream<Item = Result<T, Error>>` (lazy, stop on drop, no
+background task). Personal and corporate statements: 31-day windows, at most 500 rows per
+answer, newest first, no cursor; the stream re-anchors `to` at the oldest row and drops
+duplicates by id (behaviour found by the Go SDK, not in the spec). corp-api statements,
+salary contacts, subscriptions: their own cursors.
+
+### Webhooks
+
+Framework-agnostic pieces in `monobank-core::webhook`, used by personal and acquiring:
+
+- `KeyCache<F>`: holds the bank's public key, refreshes when `X-Key-Id` changes or a
+  signature fails; one refresh at a time (others wait for it), at most one per 30 s, so a
+  flood of forged requests cannot amplify into calls to the bank.
+- `trait Deduper { fn first_seen(&self, key: &str) -> BoxFuture<Result<bool>> }` and
+  `MemoryDeduper` (bounded). Documented: in-memory loses state on restart; use a
+  persistent one in production.
+- Body limit (default 1 MiB).
+
+Each API crate adds `verify(key, body, x_sign)`, `parse(body)` and a `Receiver` that
+combines them: `receiver.receive(&headers, &body).await -> Result<Delivery<Event>, WebhookError>`,
+where `Delivery` is `New(event)` or `Duplicate` and `WebhookError::status()` gives the
+HTTP status to answer. With the `axum` feature, `receiver.into_router(handler)` gives a
+ready `axum::Router`. An error from the user's handler answers 500, so the bank retries.
+
+### Security rules
+
+- Plain `http://` base URLs only for loopback, unless `allow_insecure_base_url(true)`.
+  Same for the corporate callback URL.
+- Signature checks are mandatory in receivers; HMAC compared in constant time; both DER
+  and raw `r||s` ECDSA accepted where the bank uses either.
+- No `unsafe` (`#![forbid(unsafe_code)]` in every crate).
+- Logs: no tokens, no bodies, no query strings, no personal data.
+
+### Money and time
+
+- `Money { minor: i64, currency: Currency }`: checked `add`/`sub`/`mul` (overflow and
+  currency mismatch are errors), `Display` uses the currency's decimals (UAH 2, JPY 0,
+  BHD 3), `parse_major("0.10", UAH)` in integer maths.
+- Wire structs keep the bank's fields (`amount: i64`, `currency_code: Currency`) and have
+  `fn amount(&self) -> Money` accessors.
+- Installment sends money as JSON decimals (`2499.99`): its fields are `Money` with a
+  serde adapter that reads the number's digits, never through `f64` rounding of the
+  value.
+- Unix seconds → `jiff::Timestamp`; dates → `jiff::civil::Date`.
+
+## Per-API notes (details belong to each crate's issue)
+
+- **personal**: `/bank/currency` + `Rates::convert` (direct pair or cross through UAH,
+  buy/sell side by direction); `/bank/sync` server key (secp256k1, uncompressed point).
+  Public jars in their own module `monobank_personal::jar` with their own `JarClient`
+  that needs no token: by long id (`/bank/jar/{id}`) and by short share link
+  (`send.monobank.ua`, tighter limits: cache the long id). Rates and the bank key need
+  no token either (`PublicClient`).
+- **corporate**: key from SEC1 PEM (`EC PRIVATE KEY`, secp256k1); `X-Key-Id` =
+  hex(SHA-1(uncompressed public point)); signature = base64(DER ECDSA(SHA-256(...))).
+  Auth pending is HTTP 401 "Request is unauthorized yet": modelled as
+  `AuthStatus::Pending`, not an error. Five new endpoints of `v261113`.
+- **business**: every mutating call takes an `IdempotencyKey` (UUID v4); no
+  key, no send. Two new endpoints, and the webhook format, from the current spec.
+- **acquiring**: invoices, holds, QR, wallet/tokens, subscriptions, monopay keys, split,
+  T2P, POS, statement, receipts. Webhook dedup key `(invoiceId, modifiedDate)`, optional
+  freshness check. `poll_invoice` (the only way to see `expired`), basket builder with
+  sum checks, statement reconciliation, subscription health classification.
+- **installment**: `store-id` + HMAC-SHA256 `signature` header over the exact body bytes;
+  callback verification; guarantee-letter signed string; PDF endpoints return `Bytes`.
+- **openbanking**: mTLS via `reqwest::Identity` (QWAC PEM); `X-Request-ID` per call;
+  response headers (`ASPSP-SCA-Approach`, `Location`) returned in typed response
+  structs, not through hooks; sandbox test-certificate endpoints.
+
+## Failure behaviour
+
+| What fails | What happens |
+|---|---|
+| Network / TLS | `Error::Transport`; retried only if the request is safe to repeat. |
+| 429 | Retried with backoff if allowed; else `ApiError` with `retry_after`. |
+| Edge 403 (HTML) | `is_edge_block()`, never retried. |
+| Response not JSON / new shape | `Error::Decode` with the truncated body; unknown enum values never fail. |
+| Bank key rotated | Key cache refreshes once, then verifies again. |
+| Forged webhook flood | Verification fails; key refresh throttled to one per 30 s. |
+| Caller drops the future | Request cancelled; no background work left behind. |
+| Process restarts | Memory dedup state lost (documented); persistent `Deduper` is the user's. |
+
+## Tests
+
+- Unit and property tests in each crate (money, currency, UUID, backoff,
+  signatures round-trip).
+- Every endpoint: a `wiremock` test that checks method, path, query, headers, body JSON
+  and decoding of the spec's example answer.
+- Cross-language vectors: the Go SDK (available locally) produces signatures, key ids,
+  HMACs and decoded examples; the Rust tests pin them.
+- Webhook receivers: valid, forged, rotated key, duplicate, oversized, stale.
+- Live tests behind `#[ignore]` and env vars (`MONO_TOKEN`, `MONO_ACQUIRING_TOKEN`),
+  run by hand; never in CI, never committed.
+- Fuzz targets for webhook parsing/verification (later issue).
+
+## Tooling
+
+- Rust edition 2024; MSRV the lowest the dependencies allow, checked in CI.
+- Lints for every crate (workspace `[lints]`): `unwrap_used`, `expect_used`,
+  `clone_on_ref_ptr` warn; `unsafe_code` forbid; `missing_docs` warn on public items. CI
+  runs clippy with `-D warnings`.
+- CI: fmt, clippy (all features and no default features), tests (Linux, macOS, Windows),
+  `cargo doc` with `-D warnings`, MSRV, `cargo deny` (licences, advisories), weekly spec
+  drift job. `scripts/spec-drift.py` downloads the specs into `specs/` (git-ignored, for
+  reading while working) and compares their hashes with `specs/checksums.json`
+  (committed).
+- Licence: MIT OR Apache-2.0; LICENSE-MIT keeps the Go SDK's copyright lines.
+
+## How the work is done
+
+Issues first (template: What and why / Design / Acceptance criteria / Where to look /
+Dependencies), then one branch and pull request per issue, one independent review per
+branch, merge when every CI job is green. See `plans/roadmap.md` for the issue list.

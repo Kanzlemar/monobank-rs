@@ -1,0 +1,118 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# Lowest Rust the code and its dependencies build with; the `msrv` CI job checks it.
+# 1.88: let-chains in edition 2024. Raise it in the commit that needs more.
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/OlexiyOdarchuk/monobank-rs"
+keywords = ["monobank", "bank", "api", "sdk", "ukraine"]
+categories = ["api-bindings", "finance", "web-programming::http-client"]
+
+# Our crates and the dependencies more than one crate uses: their versions in one
+# place. A crate adds the features only it needs (`x = { workspace = true, features
+# = [...] }`). ARCHITECTURE.md ("Dependencies") says why each one is here; a new one
+# needs a line there too.
+[workspace.dependencies]
+monobank-types = { path = "crates/monobank-types", version = "0.0.0" }
+monobank-core = { path = "crates/monobank-core", version = "0.0.0" }
+monobank-personal = { path = "crates/monobank-personal", version = "0.0.0" }
+monobank-corporate = { path = "crates/monobank-corporate", version = "0.0.0" }
+monobank-business = { path = "crates/monobank-business", version = "0.0.0" }
+monobank-acquiring = { path = "crates/monobank-acquiring", version = "0.0.0" }
+monobank-installment = { path = "crates/monobank-installment", version = "0.0.0" }
+monobank-openbanking = { path = "crates/monobank-openbanking", version = "0.0.0" }
+monobank-testkit = { path = "crates/monobank-testkit", version = "0.0.0" }
+
+# rustls by default; `native-tls` is a feature of the crates that make HTTP calls.
+reqwest = { version = "0.13", default-features = false, features = ["json", "http2", "rustls"] }
+tokio = { version = "1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+jiff = { version = "1", default-features = false, features = ["std", "serde"] }
+thiserror = "2"
+http = "1"
+bytes = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+tracing = { version = "0.1", default-features = false, features = ["std", "attributes"] }
+base64 = "0.23"
+getrandom = "0.4"
+k256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pem", "std"] }
+sha1 = "0.11"
+sha2 = "0.11"
+hmac = "0.13"
+bon = "3"
+axum = { version = "0.8", default-features = false }
+
+# Tests only.
+wiremock = "0.6"
+proptest = "1"
+
+[workspace.lints.rust]
+# An SDK for money has no reason for unsafe code; a crate that ever needs it argues
+# for it in a design note first.
+unsafe_code = "forbid"
+missing_docs = "warn"
+elided_lifetimes_in_paths = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_qualifications = "warn"
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+unit_bindings = "warn"
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+# A panic in a library takes the caller's program down: errors are returned. Tests may
+# unwrap (clippy.toml). Cloning an Arc is written `Arc::clone(&x)`, so it reads as
+# cheap and is not mistaken for a deep copy.
+unwrap_used = "warn"
+expect_used = "warn"
+clone_on_ref_ptr = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+# Money: an `as` cast that loses or wraps a value is a wrong amount, not a crash.
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+cast_lossless = "warn"
+float_arithmetic = "warn"
+# Ownership and allocations.
+needless_pass_by_value = "warn"
+needless_pass_by_ref_mut = "warn"
+trivially_copy_pass_by_ref = "warn"
+ref_option = "warn"
+redundant_clone = "warn"
+implicit_clone = "warn"
+cloned_instead_of_copied = "warn"
+format_push_string = "warn"
+inefficient_to_string = "warn"
+or_fun_call = "warn"
+large_types_passed_by_value = "warn"
+# A lock held longer than it looks; a lock held across an await.
+significant_drop_in_scrutinee = "warn"
+await_holding_lock = "warn"
+# Clearer forms of the same thing.
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+manual_let_else = "warn"
+manual_assert = "warn"
+map_unwrap_or = "warn"
+unnested_or_patterns = "warn"
+ignored_unit_patterns = "warn"
+needless_raw_string_hashes = "warn"
+explicit_iter_loop = "warn"
+default_trait_access = "warn"
+inconsistent_struct_constructor = "warn"
+used_underscore_binding = "warn"
+# Public API hygiene.
+must_use_candidate = "warn"
+return_self_not_must_use = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+doc_markdown = "warn"

@@ -1,0 +1,107 @@
+# AGENTS.md
+
+Instructions for AI coding agents (Claude Code, Codex, Cursor and others) working in this
+repository. People should read [CONTRIBUTING.md](CONTRIBUTING.md); it has the reasons.
+This file is the short, imperative version.
+
+The person who runs you owns the change. They must understand it, check it and be able to
+explain it. Work so that they can: small steps, plain code, honest reports.
+
+## What this is
+
+An unofficial async Rust SDK for the public monobank APIs: personal, corporate
+(providers), corp-api (business), acquiring, Покупка частинами (installment) and Open
+Banking. A Cargo workspace, edition 2024, licence MIT OR Apache-2.0. It is a rewrite of
+[go-monobank-sdk](https://github.com/OlexiyOdarchuk/go-monobank-sdk) v2.3.0: use the Go
+code to learn what the API really does (quirks, undocumented behaviour, where the spec
+is wrong), and write Rust the Rust way. Never translate Go line by line.
+
+## Project map
+
+| Path | What it is |
+|---|---|
+| `crates/monobank-types` | Money, currencies, MCC. No I/O, no async. |
+| `crates/monobank-core` | Transport, errors, `Authorizer`, retry, rate limits, webhook building blocks. |
+| `crates/monobank-personal` | Public endpoints (rates, bank key, jars), personal API, personal webhooks. |
+| `crates/monobank-corporate` | Providers API, request signing, monoКЕП. |
+| `crates/monobank-business` | corp-api for legal entities. |
+| `crates/monobank-acquiring` | Acquiring and its webhooks. |
+| `crates/monobank-installment` | Покупка частинами. |
+| `crates/monobank-openbanking` | Open Banking over mTLS. |
+| `crates/monobank-testkit` | Test support (mock server helpers, signers, builders). |
+| `crates/monobank` | Facade: re-exports the others behind features. |
+| `scripts/spec-drift.py` | Downloads monobank's specs into `specs/` (git-ignored) and checks their hashes. |
+
+## Before you write code
+
+1. Read the issue, then [ARCHITECTURE.md](ARCHITECTURE.md). Do not guess the design from
+   names. The issue's "Where to look" lists the Go files and spec sections.
+2. Run `python3 scripts/spec-drift.py` to get the current specs into `specs/`. The spec
+   is the contract; for acquiring also read the pages at
+   <https://monobank.ua/api-docs/acquiring> (they are newer than the ReDoc spec). If the
+   spec, the Go SDK and the issue disagree, say so in the pull request; do not pick
+   silently.
+3. Copy exact names (paths, headers, JSON fields, enum values) from the spec, not from
+   memory.
+
+## Rules
+
+- Follow ARCHITECTURE.md: dependencies point down; API crates do not depend on each other
+  (except corporate on personal's models); one `Error` type from `monobank-core`.
+- No `unwrap`, `expect`, `panic!` or slice indexing outside tests; return errors.
+- A new dependency needs a line in ARCHITECTURE.md ("Dependencies") saying why. If a few
+  lines replace it and the crate is not already in the tree, write the lines.
+- Public items have docs. Comments say why, not what.
+- Response structs are `#[non_exhaustive]`; values the bank may extend use
+  `Unknown(String)`, so new data from the bank never fails decoding.
+- Secrets in `Secret`; personal data (names, IBANs, card masks, INN) masked in `Debug`.
+  Never log tokens, bodies, query strings or personal data.
+- Every endpoint has a test that checks method, path, query, headers and body against the
+  spec, and decodes the spec's example response.
+- Never commit credentials. Live tests are `#[ignore]` and read env vars
+  (`MONO_TOKEN`, `MONO_ACQUIRING_TOKEN`).
+- Documents describe how things are now. When your change shows something else, update
+  ARCHITECTURE.md or the crate docs in the same branch. Writing down a fact needs nobody's
+  leave; changing a decision (public API shape, wire behaviour, security, scope) goes to
+  the maintainer first: stop and ask in the pull request.
+
+## Commands
+
+While working, check only the crates you changed:
+
+```sh
+cargo fmt -p <crate> --check
+cargo clippy -p <crate> --all-targets --all-features --locked -- -D warnings
+cargo test -p <crate> --all-features --locked
+```
+
+Once before you say you are done, everything CI runs:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings
+cargo test --workspace --all-features --locked
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps --locked
+```
+
+If you could not run a check, say which one in your report. Never say a check passed that
+you did not run. Say "CI is green" only after every job of every workflow has passed.
+
+## How to work
+
+1. One issue, one branch, one pull request. Branch names: `<crate-or-area>/<short-name>`.
+2. Do not merge. The maintainer merges when CI is green and the review is done.
+3. Pull request description: the template's headings, a few hundred words at most. "AI
+   tools" names the tool, what it wrote, and how it was checked.
+4. An independent review is a separate agent or a new session reading the diff from a
+   clean checkout. The same agent rereading its own work, or a fork of it, is not one.
+5. A problem you find outside the issue: note it in the pull request ("What I am unsure
+   about") so it becomes its own issue; do not fix it on the side.
+
+## Finding work
+
+Issues labelled `good first issue` and `help wanted`; the order of the work is in
+[plans/roadmap.md](plans/roadmap.md). An issue is taken when it has an assignee or an open
+pull request that says `Fixes #N`. Issues with `needs decision` wait for the maintainer;
+`feedback wanted` collects votes before anyone starts.

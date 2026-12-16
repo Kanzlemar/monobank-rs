@@ -1,0 +1,16 @@
+[package]
+name = "monobank"
+description = "Unofficial async Rust SDK for the monobank APIs."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "../../README.md"
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+# A failing test should stop at the error at hand: tests may unwrap, expect, panic and
+# index. Outside tests the workspace lints (Cargo.toml) warn about all of them.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-indexing-slicing-in-tests = true

@@ -1,0 +1,16 @@
+[package]
+name = "monobank-openbanking"
+description = "monobank Open Banking (PSD2, Berlin Group) over mTLS: consents, accounts, payments."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[dependencies]
+
+[lints]
+workspace = true

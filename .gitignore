@@ -1,0 +1,7 @@
+/target
+# Downloaded by scripts/spec-drift.py for reading while working; monobank's documents,
+# not ours. Only their hashes (checksums.json) are committed.
+/specs/*
+!/specs/checksums.json
+# Live-test credentials.
+.env
